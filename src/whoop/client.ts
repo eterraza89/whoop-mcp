@@ -23,7 +23,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
  * `start` to the beginning of that UTC day, `end` to its final millisecond, so
  * a date range stays inclusive of both endpoints.
  */
-function normalizeParam(key: string, value: string | number): string {
+export function normalizeParam(key: string, value: string | number): string {
   const s = String(value);
   if ((key === "start" || key === "end") && DATE_ONLY.test(s)) {
     return key === "start" ? `${s}T00:00:00.000Z` : `${s}T23:59:59.999Z`;
@@ -98,12 +98,13 @@ export class WhoopClient {
    * Fetch a WHOOP *collection* endpoint across pages and return the flattened
    * records. WHOOP returns at most 25 per page plus a `next_token` cursor when
    * more exist; we follow it until exhausted or we hit `maxRecords` (a safety
-   * cap so an open-ended range can't balloon the response).
+   * cap so an open-ended range can't balloon the response). `truncated` says
+   * whether WHOOP had more records than were returned.
    */
   async getAll<T = unknown>(
     path: string,
     opts: { start?: string; end?: string; maxRecords?: number } = {},
-  ): Promise<T[]> {
+  ): Promise<{ records: T[]; truncated: boolean }> {
     const maxRecords = Math.max(1, opts.maxRecords ?? 25);
     const out: T[] = [];
     let nextToken: string | undefined;
@@ -116,10 +117,13 @@ export class WhoopClient {
         nextToken,
       });
       if (Array.isArray(page.records)) out.push(...page.records);
-      nextToken = page.next_token ?? page.nextToken;
+      nextToken = page.next_token || page.nextToken || undefined;
     } while (nextToken && out.length < maxRecords);
 
-    return out.slice(0, maxRecords);
+    return {
+      records: out.slice(0, maxRecords),
+      truncated: out.length > maxRecords || nextToken !== undefined,
+    };
   }
 
   /** Atomically refresh, re-checking inside the lock to avoid double-spend. */
