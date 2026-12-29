@@ -5,6 +5,7 @@ import type {
   AuthorizationParams,
   OAuthServerProvider,
 } from "@modelcontextprotocol/sdk/server/auth/provider.js";
+import { InvalidGrantError, InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type {
   OAuthClientInformationFull,
@@ -97,7 +98,7 @@ export class RedisOAuthProvider implements OAuthServerProvider {
   ): Promise<string> {
     const record = await this.redis.get<CodeRecord>(CODE(authorizationCode));
     if (!record || record.clientId !== client.client_id) {
-      throw new Error("invalid authorization code");
+      throw new InvalidGrantError("invalid authorization code");
     }
     return record.codeChallenge;
   }
@@ -110,10 +111,10 @@ export class RedisOAuthProvider implements OAuthServerProvider {
   ): Promise<OAuthTokens> {
     const record = await this.redis.get<CodeRecord>(CODE(authorizationCode));
     if (!record || record.clientId !== client.client_id) {
-      throw new Error("invalid authorization code");
+      throw new InvalidGrantError("invalid authorization code");
     }
     if (redirectUri !== undefined && redirectUri !== record.redirectUri) {
-      throw new Error("redirect_uri mismatch");
+      throw new InvalidGrantError("redirect_uri mismatch");
     }
     await this.redis.del(CODE(authorizationCode)); // single-use
     return this.issueTokens(client.client_id, record.scopes, record.resource);
@@ -126,7 +127,7 @@ export class RedisOAuthProvider implements OAuthServerProvider {
   ): Promise<OAuthTokens> {
     const record = await this.redis.get<RefreshRecord>(REFRESH(refreshToken));
     if (!record || record.clientId !== client.client_id) {
-      throw new Error("invalid refresh token");
+      throw new InvalidGrantError("invalid refresh token");
     }
     await this.redis.del(REFRESH(refreshToken)); // rotate on use
     const grantScopes = scopes && scopes.length ? scopes : record.scopes;
@@ -134,8 +135,17 @@ export class RedisOAuthProvider implements OAuthServerProvider {
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
-    const record = await this.redis.get<AccessRecord>(ACCESS(token));
-    if (!record) throw new Error("invalid or expired token");
+    let record: AccessRecord | null;
+    try {
+      record = await this.redis.get<AccessRecord>(ACCESS(token));
+    } catch (err) {
+      // The SDK turns this into a bare 500 without logging it.
+      console.error("token lookup failed (Redis unreachable?):", err);
+      throw err;
+    }
+    // Must be InvalidTokenError: the SDK answers 401 for it, which is what makes
+    // the client refresh. A plain Error becomes a 500 and the connector dies.
+    if (!record) throw new InvalidTokenError("invalid or expired token");
     const info: AuthInfo = {
       token,
       clientId: record.clientId,
