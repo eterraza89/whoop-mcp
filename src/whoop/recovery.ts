@@ -25,7 +25,7 @@ const round = (n: number | undefined, digits = 1): number | null =>
   n === undefined || n === null ? null : Number(n.toFixed(digits));
 
 /** Calendar date (YYYY-MM-DD) of an instant in the configured time zone. */
-function localDate(iso: string): string {
+export function localDate(iso: string): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: config.timezone,
     year: "numeric",
