@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { WhoopClient } from "../whoop/client.js";
 import { V2 } from "../whoop/endpoints.js";
 import { getRecoveries } from "../whoop/recovery.js";
+import { MAX_WEEKS, getWeeklySummary } from "../whoop/weekly.js";
 
 /** About a year of daily records. */
 const MAX_RECORDS = 365;
@@ -100,6 +101,27 @@ export function registerTools(server: McpServer, whoop: WhoopClient): void {
       inputSchema: rangeShape,
     },
     async (a) => collection(whoop, V2.workout, a),
+  );
+
+  server.registerTool(
+    "whoop_get_weekly_summary",
+    {
+      title: "Get weekly summary",
+      description: [
+        "One row per week (Sunday to Saturday), newest first. Best choice for trends over weeks or months.",
+        `Defaults to the last 4 weeks, up to ${MAX_WEEKS} per call. Weeks that start touches are returned whole; partial marks a week that is not over.`,
+        "Averages per day: recovery_pct, hrv_ms, rhr_bpm, resp_rate, sleep_h (naps excluded), sleep_shortfall_h (hours below WHOOP's sleep need), sleep_performance_pct, sleep_consistency_pct, strain, steps.",
+        "deep_pct and rem_pct are shares of time asleep. hrv_cv_pct is day-to-day HRV variation.",
+        "load_ratio is mean strain over 7 days divided by mean strain over 28 days, null without enough history.",
+        "Totals per week: workouts, strength_min, zone1_3_min and zone4_5_min. Zone minutes only cover recorded workouts.",
+        "WHOOP Age, Pace of Aging, VO2 max and stress are not in WHOOP's API.",
+      ].join(" "),
+      inputSchema: { start: rangeShape.start, end: rangeShape.end },
+    },
+    async (a) => {
+      const { weeks, truncated } = await getWeeklySummary(whoop, a);
+      return list(weeks, truncated);
+    },
   );
 
   server.registerTool(

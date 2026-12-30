@@ -16,6 +16,8 @@ Bring your own WHOOP developer app (client id + secret). Your tokens live in sto
 
 `whoop_get_recovery`, `whoop_get_sleep`, `whoop_get_cycles`, `whoop_get_workouts`, `whoop_get_profile` — each accepts `start` / `end` (ISO 8601) and `limit` where applicable. With `start` and no `limit` you get the whole range, up to 365 records; the result says `truncated` when more exist. Recovery defaults to the last 30 days and returns one compact row per day.
 
+`whoop_get_weekly_summary` returns one row per week (Sunday to Saturday, up to 27 weeks) with averages for recovery, HRV, resting heart rate, sleep, strain and steps, plus training minutes. Use it for trends over months.
+
 ## Architecture
 
 ```
