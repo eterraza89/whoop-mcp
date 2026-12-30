@@ -12,6 +12,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
     "auth": "tsx src/bin/auth.ts",
     "start:stdio": "tsx src/bin/stdio.ts",
     "start:http": "tsx src/bin/http.ts",

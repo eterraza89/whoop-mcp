@@ -25,6 +25,9 @@ export const config = {
   redisUrl: process.env.UPSTASH_REDIS_REST_URL,
   redisToken: process.env.UPSTASH_REDIS_REST_TOKEN,
 
+  // IANA zone used to put a calendar date on each recovery.
+  timezone: process.env.TIMEZONE || "America/Bogota",
+
   http: {
     port: Number(process.env.PORT ?? 3000),
   },

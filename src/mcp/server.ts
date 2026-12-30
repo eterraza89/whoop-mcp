@@ -2,6 +2,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { WhoopClient } from "../whoop/client.js";
 import { V2 } from "../whoop/endpoints.js";
+import { getRecoveries } from "../whoop/recovery.js";
+
+/** About a year of daily records. */
+const MAX_RECORDS = 365;
 
 // Shared input shape for the collection endpoints. `limit` is the total number
 // of records to return; the client auto-paginates WHOOP's 25-per-page cursor
@@ -19,22 +23,37 @@ const rangeShape = {
     .number()
     .int()
     .min(1)
-    .max(200)
+    .max(MAX_RECORDS)
     .optional()
-    .describe("Max total records to return (default 25; auto-paginated up to 200)"),
+    .describe(
+      `Max total records to return, up to ${MAX_RECORDS}. Omit it to get the whole range when start is given; without start the default is 25.`,
+    ),
 };
 
-async function collection(
-  whoop: WhoopClient,
-  path: string,
-  a: { start?: string; end?: string; limit?: number },
-) {
-  const records = await whoop.getAll(path, { start: a.start, end: a.end, maxRecords: a.limit ?? 25 });
-  return json({ count: records.length, records });
+type RangeArgs = { start?: string; end?: string; limit?: number };
+
+async function collection(whoop: WhoopClient, path: string, a: RangeArgs) {
+  const maxRecords = a.limit ?? (a.start ? MAX_RECORDS : 25);
+  const { records, truncated } = await whoop.getAll(path, { start: a.start, end: a.end, maxRecords });
+  // Without a start this is "the latest N", so older records are expected to exist.
+  return list(records, truncated && a.start !== undefined);
+}
+
+function text(value: string) {
+  return { content: [{ type: "text" as const, text: value }] };
 }
 
 function json(data: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+  return text(JSON.stringify(data, null, 2));
+}
+
+/** One record per line: long ranges stay readable without the indentation cost. */
+function list(records: unknown[], truncated: boolean) {
+  const note = truncated
+    ? '"truncated":true,"note":"More records exist in this range than were returned. Raise limit or split the range.",'
+    : "";
+  const lines = records.map((r) => JSON.stringify(r)).join(",\n");
+  return text(`{"count":${records.length},${note}"records":[\n${lines}\n]}`);
 }
 
 /** Register all WHOOP tools onto a server. Shared by every transport. */
@@ -43,10 +62,14 @@ export function registerTools(server: McpServer, whoop: WhoopClient): void {
     "whoop_get_recovery",
     {
       title: "Get recovery",
-      description: "Recovery scores (recovery %, HRV, resting heart rate) over a date range.",
+      description:
+        "Recovery per day, newest first: date, state, recovery %, HRV (ms), resting heart rate (bpm), SpO2 (%) and skin temperature (°C). Defaults to the last 30 days. Only rows with state SCORED have final values.",
       inputSchema: rangeShape,
     },
-    async (a) => collection(whoop, V2.recovery, a),
+    async (a) => {
+      const { rows, truncated } = await getRecoveries(whoop, { ...a, limit: a.limit ?? MAX_RECORDS });
+      return list(rows, truncated);
+    },
   );
 
   server.registerTool(
